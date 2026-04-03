@@ -71,5 +71,38 @@
     "passRate": 60,
     "defectsFound": 2,
     "executedAt": "2026-03-19T17:43:16.466Z"
+  },
+  {
+    "id": "run_1774592396892",
+    "timestamp": "2026-03-27T06:19:56.893Z",
+    "totalSteps": 5,
+    "passed": 2,
+    "failed": 3,
+    "skipped": 0,
+    "passRate": 40,
+    "defectsFound": 3,
+    "executedAt": "2026-03-27T06:19:56.007Z"
+  },
+  {
+    "id": "run_1774593161192",
+    "timestamp": "2026-03-27T06:32:41.192Z",
+    "totalSteps": 6,
+    "passed": 0,
+    "failed": 6,
+    "skipped": 0,
+    "passRate": 0,
+    "defectsFound": 6,
+    "executedAt": "2026-03-27T06:32:38.725Z"
+  },
+  {
+    "id": "run_1775193032068",
+    "timestamp": "2026-04-03T05:10:32.068Z",
+    "totalSteps": 11,
+    "passed": 2,
+    "failed": 9,
+    "skipped": 0,
+    "passRate": 18,
+    "defectsFound": 9,
+    "executedAt": "2026-04-03T05:10:31.552Z"
   }
 ]

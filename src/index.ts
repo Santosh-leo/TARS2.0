@@ -6,6 +6,7 @@ import playwrightRoutes from './playwrightRoutes';
 import jiraRoutes from './jiraRoutes';
 import salesforceTestRoutes from './salesforceTestRoutes';
 import dashboardRoutes from './dashboardRoutes';
+import settingsRoutes from './settingsRoutes';
 
 
 dotenv.config();
@@ -26,6 +27,7 @@ app.use('/api/playwright', playwrightRoutes);
 app.use('/api/jira', jiraRoutes);
 app.use('/api/sf-autotest', salesforceTestRoutes);
 app.use('/api/dashboard', dashboardRoutes);
+app.use('/api/settings', settingsRoutes);
 
 
 if (require.main === module) {

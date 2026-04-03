@@ -161,6 +161,26 @@ function App() {
   const [dashboardError, setDashboardError] = useState<string | null>(null);
   const [expandedImage, setExpandedImage] = useState<string | null>(null);
 
+  // ── Settings: Jira Integration State ──
+  const [settingsJiraBaseUrl, setSettingsJiraBaseUrl] = useState('');
+  const [settingsJiraEmail, setSettingsJiraEmail] = useState('');
+  const [settingsJiraToken, setSettingsJiraToken] = useState('');
+  const [jiraTestStatus, setJiraTestStatus] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
+  const [jiraTestLoading, setJiraTestLoading] = useState(false);
+  const [jiraLastTested, setJiraLastTested] = useState<string | null>(null);
+
+  // ── Settings: Groq LLM Integration State ──
+  const [settingsGroqApiKey, setSettingsGroqApiKey] = useState('');
+  const [groqTestStatus, setGroqTestStatus] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
+  const [groqTestLoading, setGroqTestLoading] = useState(false);
+  const [groqLastTested, setGroqLastTested] = useState<string | null>(null);
+
+  // ── Settings: Playwright Configuration State ──
+  const [settingsPlaywrightBaseUrl, setSettingsPlaywrightBaseUrl] = useState('http://localhost:3000');
+  const [settingsPlaywrightHeadless, setSettingsPlaywrightHeadless] = useState(false);
+  const [settingsPlaywrightEnv, setSettingsPlaywrightEnv] = useState('development');
+  const [playwrightSaveStatus, setPlaywrightSaveStatus] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
+
   const fetchDashboardStats = async () => {
     setIsDataLoading(true);
     setDashboardError(null);
@@ -178,6 +198,46 @@ function App() {
   useEffect(() => {
     if (activeView === 'analytics') {
       fetchDashboardStats();
+    }
+    // Load saved settings when entering Settings view
+    if (activeView === 'settings') {
+      (async () => {
+        try {
+          const [credRes, statusRes] = await Promise.all([
+            axios.get('/api/settings/credentials'),
+            axios.get('/api/settings/status')
+          ]);
+          // Pre-fill Jira fields from saved env
+          if (credRes.data.jira.baseUrl) setSettingsJiraBaseUrl(credRes.data.jira.baseUrl);
+          if (credRes.data.jira.email) setSettingsJiraEmail(credRes.data.jira.email);
+          // Don't pre-fill actual token (just show it's saved)
+          if (credRes.data.jira.hasToken && !settingsJiraToken) {
+            setSettingsJiraToken(''); // User needs to re-enter to change
+          }
+          // Pre-fill Playwright config
+          if (credRes.data.playwright.baseUrl) setSettingsPlaywrightBaseUrl(credRes.data.playwright.baseUrl);
+          setSettingsPlaywrightHeadless(credRes.data.playwright.headless);
+          // Set environment
+          if (statusRes.data.playwright.environment) setSettingsPlaywrightEnv(statusRes.data.playwright.environment);
+          // Set connection statuses if they exist
+          if (statusRes.data.jira.lastTested) {
+            setJiraLastTested(statusRes.data.jira.lastTested);
+            setJiraTestStatus({
+              type: statusRes.data.jira.connected ? 'success' : 'error',
+              message: statusRes.data.jira.message
+            });
+          }
+          if (statusRes.data.groq.lastTested) {
+            setGroqLastTested(statusRes.data.groq.lastTested);
+            setGroqTestStatus({
+              type: statusRes.data.groq.connected ? 'success' : 'error',
+              message: statusRes.data.groq.message
+            });
+          }
+        } catch {
+          // Settings API might not be available yet — that's OK
+        }
+      })();
     }
     // Auto-close sidebar on view change (mobile)
     setIsSidebarOpen(false);
@@ -1343,105 +1403,352 @@ function App() {
               <h2 className="text-3xl font-bold text-slate-900 tracking-tight">
                 Global Configuration
               </h2>
-              <p className="text-slate-500 mt-2 font-medium">Manage your connection to Local or Cloud LLMs.</p>
+              <p className="text-slate-500 mt-2 font-medium">Manage integrations, LLM connections, and test execution settings.</p>
             </header>
 
-            <div className="flex-1 overflow-y-auto pr-4 custom-scrollbar">
+            <div className="flex-1 overflow-y-auto pr-4 custom-scrollbar space-y-8">
+
+              {/* ═══════════ SECTION 1: Jira Integration ═══════════ */}
               <div className="bg-white/80 backdrop-blur-xl border border-slate-200 p-8 rounded-2xl shadow-xl">
 
                 <h3 className="text-lg font-bold text-slate-800 mb-6 flex items-center gap-2 pb-4 border-b border-slate-100">
-                  <Cpu size={20} className="text-indigo-600" /> Provider Settings
+                  <ExternalLink size={20} className="text-blue-600" /> Jira Integration
                 </h3>
 
-                <div className="space-y-8">
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
-                    {/* Provider Selection */}
-                    <div className="space-y-3">
-                      <label className="text-xs font-bold text-slate-400 uppercase tracking-widest flex items-center gap-2">
-                        Platform
-                      </label>
-                      <div className="relative group">
-                        <select
-                          value={provider}
-                          onChange={(e) => setProvider(e.target.value)}
-                          className="w-full bg-slate-50 border border-slate-200 hover:border-indigo-300 focus:border-indigo-500 rounded-xl py-3 px-4 text-slate-800 appearance-none outline-none transition-all cursor-pointer shadow-sm font-medium"
-                        >
-                          <option value="ollama">Ollama (Local)</option>
-                          <option value="lmstudio">LM Studio (Local)</option>
-                          <option value="openai">OpenAI (Cloud)</option>
-                          <option value="claude">Anthropic Claude (Cloud)</option>
-                          <option value="gemini">Google Gemini (Cloud)</option>
-                          <option value="grok">xAI Grok (Cloud)</option>
-                        </select>
-                        <div className="absolute right-4 top-1/2 -translate-y-1/2 pointer-events-none text-slate-400 group-hover:text-indigo-500">
-                          <Globe size={16} />
-                        </div>
-                      </div>
-                    </div>
-
-                    {/* Model Selection */}
-                    <div className="space-y-3">
-                      <label className="text-xs font-bold text-slate-400 uppercase tracking-widest flex items-center gap-2">
-                        Model Version
-                      </label>
-                      <input
-                        type="text"
-                        value={model}
-                        onChange={(e) => setModel(e.target.value)}
-                        className="w-full bg-slate-50 border border-slate-200 hover:border-indigo-300 focus:border-indigo-500 focus:ring-1 focus:ring-indigo-200 rounded-xl py-3 px-4 text-slate-800 outline-none transition-all shadow-sm placeholder-slate-400 font-medium"
-                        placeholder="e.g. gemma3:1b, gpt-4o, llava"
-                      />
-                    </div>
-                  </div>
-
-                  {/* API Base URL */}
+                <div className="space-y-6">
+                  {/* Jira Base URL */}
                   <div className="space-y-3">
-                    <label className="text-xs font-bold text-slate-400 uppercase tracking-widest flex items-center gap-2">
-                      Network Endpoint URL
+                    <label className="text-xs font-bold text-slate-400 uppercase tracking-widest">
+                      Jira Base URL
                     </label>
                     <div className="relative">
                       <input
                         type="text"
-                        value={apiUrl}
-                        onChange={(e) => setApiUrl(e.target.value)}
-                        className="w-full bg-slate-50 border border-slate-200 hover:border-indigo-300 focus:border-indigo-500 focus:ring-1 focus:ring-indigo-200 rounded-xl py-3 px-4 pl-12 text-slate-800 outline-none transition-all shadow-sm placeholder-slate-400 font-mono text-sm font-medium"
-                        placeholder="e.g. http://localhost:11434"
+                        value={settingsJiraBaseUrl}
+                        onChange={(e) => setSettingsJiraBaseUrl(e.target.value)}
+                        className="w-full bg-slate-50 border border-slate-200 hover:border-blue-300 focus:border-blue-500 focus:ring-1 focus:ring-blue-200 rounded-xl py-3 px-4 pl-12 text-slate-800 outline-none transition-all shadow-sm placeholder-slate-400 font-mono text-sm"
+                        placeholder="https://your-org.atlassian.net"
                       />
                       <Globe size={18} className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400" />
                     </div>
                   </div>
 
-                  {/* API Key */}
-                  <div className="space-y-3">
-                    <div className="flex justify-between items-center">
-                      <label className="text-xs font-bold text-slate-400 uppercase tracking-widest flex items-center gap-2">
-                        Authentication Token
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                    {/* Jira Email */}
+                    <div className="space-y-3">
+                      <label className="text-xs font-bold text-slate-400 uppercase tracking-widest">
+                        Jira Email
                       </label>
-                      <span className="text-[10px] font-bold text-amber-600 bg-amber-50 px-2.5 py-1 rounded-full border border-amber-100 uppercase tracking-wider">Required for Cloud</span>
+                      <input
+                        type="email"
+                        value={settingsJiraEmail}
+                        onChange={(e) => setSettingsJiraEmail(e.target.value)}
+                        className="w-full bg-slate-50 border border-slate-200 hover:border-blue-300 focus:border-blue-500 focus:ring-1 focus:ring-blue-200 rounded-xl py-3 px-4 text-slate-800 outline-none transition-all shadow-sm placeholder-slate-400 text-sm"
+                        placeholder="you@example.com"
+                      />
                     </div>
+
+                    {/* Jira API Token */}
+                    <div className="space-y-3">
+                      <label className="text-xs font-bold text-slate-400 uppercase tracking-widest">
+                        API Token
+                      </label>
+                      <div className="relative">
+                        <input
+                          type="password"
+                          value={settingsJiraToken}
+                          onChange={(e) => setSettingsJiraToken(e.target.value)}
+                          className="w-full bg-slate-50 border border-slate-200 hover:border-blue-300 focus:border-blue-500 focus:ring-1 focus:ring-blue-200 rounded-xl py-3 px-4 pl-12 text-slate-800 outline-none transition-all shadow-sm placeholder-slate-400 font-mono text-sm tracking-widest"
+                          placeholder="••••••••••••"
+                        />
+                        <Key size={18} className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400" />
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Jira Status + Actions */}
+                  <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 pt-4 border-t border-slate-100">
+                    <div className="flex items-center gap-3">
+                      {jiraTestStatus && (
+                        <div className={`flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-bold animate-in fade-in slide-in-from-left-2 ${
+                          jiraTestStatus.type === 'success'
+                            ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                            : 'bg-red-50 text-red-700 border border-red-200'
+                        }`}>
+                          {jiraTestStatus.type === 'success'
+                            ? <CheckCircle size={16} className="text-emerald-500" />
+                            : <AlertCircle size={16} className="text-red-500" />
+                          }
+                          {jiraTestStatus.message}
+                        </div>
+                      )}
+                      {jiraLastTested && (
+                        <span className="text-[10px] text-slate-400 font-medium">
+                          Last tested: {new Date(jiraLastTested).toLocaleString()}
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex gap-3">
+                      <button
+                        onClick={async () => {
+                          if (!settingsJiraBaseUrl || !settingsJiraEmail || !settingsJiraToken) {
+                            setJiraTestStatus({ type: 'error', message: 'All fields required' });
+                            return;
+                          }
+                          setJiraTestLoading(true);
+                          setJiraTestStatus(null);
+                          try {
+                            const res = await axios.post('/api/settings/jira/test-connection', {
+                              baseUrl: settingsJiraBaseUrl,
+                              email: settingsJiraEmail,
+                              token: settingsJiraToken
+                            });
+                            setJiraTestStatus({ type: 'success', message: res.data.message });
+                            setJiraLastTested(res.data.lastTested);
+                          } catch (err: any) {
+                            setJiraTestStatus({ type: 'error', message: err.response?.data?.error || err.message });
+                          } finally {
+                            setJiraTestLoading(false);
+                          }
+                        }}
+                        disabled={jiraTestLoading || !settingsJiraBaseUrl || !settingsJiraEmail || !settingsJiraToken}
+                        className="px-5 py-2.5 bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 hover:border-blue-300 disabled:bg-slate-50 disabled:text-slate-400 disabled:border-slate-200 font-bold rounded-xl transition-all text-sm flex items-center gap-2 active:scale-95"
+                      >
+                        {jiraTestLoading ? <Loader2 size={16} className="animate-spin" /> : <Activity size={16} />}
+                        Test Connection
+                      </button>
+                      <button
+                        onClick={async () => {
+                          try {
+                            await axios.post('/api/settings/jira/save', {
+                              baseUrl: settingsJiraBaseUrl,
+                              email: settingsJiraEmail,
+                              token: settingsJiraToken
+                            });
+                            setJiraTestStatus({ type: 'success', message: 'Credentials saved!' });
+                          } catch (err: any) {
+                            setJiraTestStatus({ type: 'error', message: err.response?.data?.error || 'Save failed' });
+                          }
+                        }}
+                        disabled={!settingsJiraBaseUrl || !settingsJiraEmail || !settingsJiraToken}
+                        className="px-5 py-2.5 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 disabled:from-slate-200 disabled:to-slate-300 disabled:text-slate-400 text-white font-bold rounded-xl transition-all text-sm flex items-center gap-2 shadow-lg shadow-blue-500/20 disabled:shadow-none active:scale-95"
+                      >
+                        <CheckCircle size={16} />
+                        Save
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* ═══════════ SECTION 3: Groq LLM Integration ═══════════ */}
+              <div className="bg-white/80 backdrop-blur-xl border border-slate-200 p-8 rounded-2xl shadow-xl">
+
+                <h3 className="text-lg font-bold text-slate-800 mb-6 flex items-center gap-2 pb-4 border-b border-slate-100">
+                  <Sparkles size={20} className="text-purple-600" /> Groq LLM Integration
+                  <span className="ml-auto text-[10px] font-bold text-emerald-600 bg-emerald-50 px-2.5 py-1 rounded-full border border-emerald-100 uppercase tracking-wider">Free Tier</span>
+                </h3>
+
+                <div className="space-y-6">
+                  <div className="bg-purple-50/50 border border-purple-100 rounded-xl p-4 text-sm text-purple-800">
+                    <p className="font-bold mb-1">About Groq</p>
+                    <p className="text-purple-600 text-xs">Groq provides ultra-fast LLM inference. The free tier includes models like <code className="bg-purple-100 px-1.5 py-0.5 rounded font-mono text-[11px]">llama-3.3-70b-versatile</code>. Get your API key from <a href="https://console.groq.com" target="_blank" rel="noopener noreferrer" className="underline font-bold hover:text-purple-900">console.groq.com</a>.</p>
+                  </div>
+
+                  {/* Groq API Key */}
+                  <div className="space-y-3">
+                    <label className="text-xs font-bold text-slate-400 uppercase tracking-widest">
+                      Groq API Key
+                    </label>
                     <div className="relative">
                       <input
                         type="password"
-                        value={apiKey}
-                        onChange={(e) => setApiKey(e.target.value)}
-                        className="w-full bg-slate-50 border border-slate-200 hover:border-indigo-300 focus:border-indigo-500 focus:ring-1 focus:ring-indigo-200 rounded-xl py-3 px-4 pl-12 text-slate-800 outline-none transition-all shadow-sm placeholder-slate-400 font-mono text-sm tracking-widest"
-                        placeholder="sk-..........................."
+                        value={settingsGroqApiKey}
+                        onChange={(e) => setSettingsGroqApiKey(e.target.value)}
+                        className="w-full bg-slate-50 border border-slate-200 hover:border-purple-300 focus:border-purple-500 focus:ring-1 focus:ring-purple-200 rounded-xl py-3 px-4 pl-12 text-slate-800 outline-none transition-all shadow-sm placeholder-slate-400 font-mono text-sm tracking-widest"
+                        placeholder="gsk_••••••••••••••••••••"
                       />
                       <Key size={18} className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400" />
                     </div>
                   </div>
-                </div>
 
-                <div className="mt-10 pt-6 border-t border-slate-100 flex justify-end">
-                  <button
-                    onClick={() => setActiveView('testBuilder')}
-                    className="px-8 py-3.5 bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-500 hover:to-purple-500 shadow-xl shadow-indigo-500/20 text-white font-bold rounded-2xl transition-all transform active:scale-95 flex items-center gap-2"
-                  >
-                    <CheckCircle size={20} />
-                    Save Configuration
-                  </button>
+                  {/* Groq Status + Actions */}
+                  <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 pt-4 border-t border-slate-100">
+                    <div className="flex items-center gap-3">
+                      {groqTestStatus && (
+                        <div className={`flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-bold animate-in fade-in slide-in-from-left-2 ${
+                          groqTestStatus.type === 'success'
+                            ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                            : 'bg-red-50 text-red-700 border border-red-200'
+                        }`}>
+                          {groqTestStatus.type === 'success'
+                            ? <CheckCircle size={16} className="text-emerald-500" />
+                            : <AlertCircle size={16} className="text-red-500" />
+                          }
+                          <span className="max-w-[280px] truncate">{groqTestStatus.message}</span>
+                        </div>
+                      )}
+                      {groqLastTested && (
+                        <span className="text-[10px] text-slate-400 font-medium">
+                          Last tested: {new Date(groqLastTested).toLocaleString()}
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex gap-3">
+                      <button
+                        onClick={async () => {
+                          if (!settingsGroqApiKey) {
+                            setGroqTestStatus({ type: 'error', message: 'API key is required' });
+                            return;
+                          }
+                          setGroqTestLoading(true);
+                          setGroqTestStatus(null);
+                          try {
+                            const res = await axios.post('/api/settings/groq/test-connection', {
+                              apiKey: settingsGroqApiKey
+                            });
+                            setGroqTestStatus({ type: 'success', message: res.data.message });
+                            setGroqLastTested(res.data.lastTested);
+                          } catch (err: any) {
+                            setGroqTestStatus({ type: 'error', message: err.response?.data?.error || err.message });
+                          } finally {
+                            setGroqTestLoading(false);
+                          }
+                        }}
+                        disabled={groqTestLoading || !settingsGroqApiKey}
+                        className="px-5 py-2.5 bg-purple-50 hover:bg-purple-100 text-purple-700 border border-purple-200 hover:border-purple-300 disabled:bg-slate-50 disabled:text-slate-400 disabled:border-slate-200 font-bold rounded-xl transition-all text-sm flex items-center gap-2 active:scale-95"
+                      >
+                        {groqTestLoading ? <Loader2 size={16} className="animate-spin" /> : <Bot size={16} />}
+                        Test LLM Connection
+                      </button>
+                      <button
+                        onClick={async () => {
+                          try {
+                            await axios.post('/api/settings/groq/save', {
+                              apiKey: settingsGroqApiKey
+                            });
+                            setGroqTestStatus({ type: 'success', message: 'API key saved!' });
+                          } catch (err: any) {
+                            setGroqTestStatus({ type: 'error', message: err.response?.data?.error || 'Save failed' });
+                          }
+                        }}
+                        disabled={!settingsGroqApiKey}
+                        className="px-5 py-2.5 bg-gradient-to-r from-purple-600 to-violet-600 hover:from-purple-500 hover:to-violet-500 disabled:from-slate-200 disabled:to-slate-300 disabled:text-slate-400 text-white font-bold rounded-xl transition-all text-sm flex items-center gap-2 shadow-lg shadow-purple-500/20 disabled:shadow-none active:scale-95"
+                      >
+                        <CheckCircle size={16} />
+                        Save
+                      </button>
+                    </div>
+                  </div>
                 </div>
               </div>
+
+              {/* ═══════════ SECTION 4: Playwright Configuration ═══════════ */}
+              <div className="bg-white/80 backdrop-blur-xl border border-slate-200 p-8 rounded-2xl shadow-xl">
+
+                <h3 className="text-lg font-bold text-slate-800 mb-6 flex items-center gap-2 pb-4 border-b border-slate-100">
+                  <Play size={20} className="text-emerald-600" /> Playwright Configuration
+                  <span className={`ml-auto text-[10px] font-bold px-2.5 py-1 rounded-full border uppercase tracking-wider ${
+                    settingsPlaywrightEnv === 'production'
+                      ? 'text-amber-700 bg-amber-50 border-amber-200'
+                      : 'text-emerald-700 bg-emerald-50 border-emerald-200'
+                  }`}>
+                    {settingsPlaywrightEnv || 'development'}
+                  </span>
+                </h3>
+
+                <div className="space-y-6">
+                  {/* Base URL */}
+                  <div className="space-y-3">
+                    <label className="text-xs font-bold text-slate-400 uppercase tracking-widest">
+                      Base URL (Target Application)
+                    </label>
+                    <div className="relative">
+                      <input
+                        type="text"
+                        value={settingsPlaywrightBaseUrl}
+                        onChange={(e) => setSettingsPlaywrightBaseUrl(e.target.value)}
+                        className="w-full bg-slate-50 border border-slate-200 hover:border-emerald-300 focus:border-emerald-500 focus:ring-1 focus:ring-emerald-200 rounded-xl py-3 px-4 pl-12 text-slate-800 outline-none transition-all shadow-sm placeholder-slate-400 font-mono text-sm"
+                        placeholder="http://localhost:3000 or https://your-live-app.com"
+                      />
+                      <Globe size={18} className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400" />
+                    </div>
+                    <p className="text-xs text-slate-400 ml-1">
+                      <span className="font-bold">Dev:</span> http://localhost:3000 • <span className="font-bold">Prod:</span> https://your-live-app.com
+                    </p>
+                  </div>
+
+                  {/* Headless Toggle */}
+                  <div className="flex items-center justify-between bg-slate-50 rounded-xl p-4 border border-slate-200">
+                    <div>
+                      <p className="text-sm font-bold text-slate-800">Headless Mode</p>
+                      <p className="text-xs text-slate-500 mt-0.5">Run browser without visible UI (required for production/CI)</p>
+                    </div>
+                    <button
+                      onClick={() => setSettingsPlaywrightHeadless(!settingsPlaywrightHeadless)}
+                      className={`relative w-14 h-7 rounded-full transition-all duration-300 ${
+                        settingsPlaywrightHeadless
+                          ? 'bg-emerald-500 shadow-lg shadow-emerald-500/30'
+                          : 'bg-slate-300'
+                      }`}
+                    >
+                      <span
+                        className={`absolute top-0.5 w-6 h-6 bg-white rounded-full shadow-md transition-all duration-300 ${
+                          settingsPlaywrightHeadless ? 'left-7' : 'left-0.5'
+                        }`}
+                      />
+                    </button>
+                  </div>
+
+                  {/* Save + Run */}
+                  <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 pt-4 border-t border-slate-100">
+                    {playwrightSaveStatus && (
+                      <div className={`flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-bold animate-in fade-in slide-in-from-left-2 ${
+                        playwrightSaveStatus.type === 'success'
+                          ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                          : 'bg-red-50 text-red-700 border border-red-200'
+                      }`}>
+                        {playwrightSaveStatus.type === 'success'
+                          ? <CheckCircle size={16} className="text-emerald-500" />
+                          : <AlertCircle size={16} className="text-red-500" />
+                        }
+                        {playwrightSaveStatus.message}
+                      </div>
+                    )}
+                    <div className="flex gap-3 ml-auto">
+                      <button
+                        onClick={async () => {
+                          try {
+                            await axios.post('/api/settings/playwright/save', {
+                              baseUrl: settingsPlaywrightBaseUrl,
+                              headless: settingsPlaywrightHeadless
+                            });
+                            setPlaywrightSaveStatus({ type: 'success', message: 'Configuration saved!' });
+                            setTimeout(() => setPlaywrightSaveStatus(null), 3000);
+                          } catch (err: any) {
+                            setPlaywrightSaveStatus({ type: 'error', message: err.response?.data?.error || 'Save failed' });
+                          }
+                        }}
+                        className="px-5 py-2.5 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white font-bold rounded-xl transition-all text-sm flex items-center gap-2 shadow-lg shadow-emerald-500/20 active:scale-95"
+                      >
+                        <CheckCircle size={16} />
+                        Save Config
+                      </button>
+                      <button
+                        onClick={() => {
+                          setTargetUrl(settingsPlaywrightBaseUrl || 'http://localhost:3000');
+                          setActiveView('recorder');
+                        }}
+                        className="px-5 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 font-bold rounded-xl transition-all text-sm flex items-center gap-2 active:scale-95"
+                      >
+                        <Play size={16} />
+                        Go to Recorder
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
             </div>
           </div>
         ) : activeView === 'recorder' ? (

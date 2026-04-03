@@ -176,14 +176,25 @@ router.post('/launch', async (req: Request, res: Response) => {
         sessionStartTime = Date.now();
         isRecording = true;
 
-        console.log(`[Playwright] Launching Chromium and navigating to: ${url}`);
+        // Determine environment-aware settings
+        const isProduction = process.env.NODE_ENV === 'production';
+        const forceHeadless = process.env.PLAYWRIGHT_HEADLESS === 'true';
+        const shouldBeHeadless = isProduction || forceHeadless;
 
-        // Launch the user's installed Chrome browser in headed mode
-        browser = await chromium.launch({
-            headless: false,
-            channel: 'chrome',
+        console.log(`[Playwright] Environment: ${process.env.NODE_ENV || 'development'}, Headless: ${shouldBeHeadless}`);
+
+        // Launch browser with environment-aware config
+        const launchOptions: any = {
+            headless: shouldBeHeadless,
             args: ['--start-maximized']
-        });
+        };
+
+        // Only use Chrome channel in headed mode (local dev)
+        if (!shouldBeHeadless) {
+            launchOptions.channel = 'chrome';
+        }
+
+        browser = await chromium.launch(launchOptions);
 
         context = await browser.newContext({ viewport: null });
         page = await context.newPage();
@@ -465,6 +476,123 @@ Separate Positive and Negative sections clearly. Do not include any other text.`
     } catch (error: any) {
         console.error('[Playwright] Scenario generation error:', error);
         res.status(500).json({ error: error.message || 'Failed to generate test scenarios' });
+    }
+});
+
+// ─── Route: Run Playwright Test Against Target URL ──────────────────────────
+// POST /run – Execute a Playwright test run against any target (live or local)
+router.post('/run', async (req: Request, res: Response) => {
+    try {
+        const {
+            url,
+            instructions,
+            headless: requestHeadless
+        } = req.body;
+
+        // Use provided URL, or fall back to env-configured base URL
+        const targetUrl = url || process.env.PLAYWRIGHT_BASE_URL || 'http://localhost:3000';
+
+        if (!targetUrl) {
+            res.status(400).json({ error: 'Target URL is required. Set PLAYWRIGHT_BASE_URL in .env or provide a url in the request body.' });
+            return;
+        }
+
+        const isProduction = process.env.NODE_ENV === 'production';
+        const shouldBeHeadless = requestHeadless !== undefined
+            ? requestHeadless
+            : (isProduction || process.env.PLAYWRIGHT_HEADLESS === 'true');
+
+        console.log(`[Playwright/Run] Starting test run against: ${targetUrl} (headless: ${shouldBeHeadless})`);
+
+        const logs: string[] = [];
+        const screenshots: { name: string; base64: string }[] = [];
+        const startTime = Date.now();
+
+        logs.push(`[${new Date().toISOString()}] Starting Playwright test run`);
+        logs.push(`[${new Date().toISOString()}] Target URL: ${targetUrl}`);
+        logs.push(`[${new Date().toISOString()}] Environment: ${process.env.NODE_ENV || 'development'}`);
+        logs.push(`[${new Date().toISOString()}] Headless: ${shouldBeHeadless}`);
+
+        // Launch browser
+        const launchOptions: any = {
+            headless: shouldBeHeadless,
+            args: ['--start-maximized', '--no-sandbox']
+        };
+        if (!shouldBeHeadless) {
+            launchOptions.channel = 'chrome';
+        }
+
+        const runBrowser = await chromium.launch(launchOptions);
+        const runContext = await runBrowser.newContext({ viewport: { width: 1920, height: 1080 } });
+        const runPage = await runContext.newPage();
+
+        logs.push(`[${new Date().toISOString()}] Browser launched successfully`);
+
+        try {
+            // Navigate to target
+            await runPage.goto(targetUrl, { waitUntil: 'domcontentloaded', timeout: 30000 });
+            logs.push(`[${new Date().toISOString()}] Navigated to ${targetUrl}`);
+
+            const pageTitle = await runPage.title();
+            logs.push(`[${new Date().toISOString()}] Page title: "${pageTitle}"`);
+
+            // Take initial screenshot
+            const initialScreenshot = await runPage.screenshot({ type: 'png' });
+            screenshots.push({
+                name: 'initial_page_load',
+                base64: initialScreenshot.toString('base64')
+            });
+            logs.push(`[${new Date().toISOString()}] Initial screenshot captured`);
+
+            // Discover interactive elements
+            const elements = await runPage.evaluate(DOM_SCANNER_SCRIPT);
+            const elementCount = Array.isArray(elements) ? elements.length : 0;
+            logs.push(`[${new Date().toISOString()}] Discovered ${elementCount} interactive elements`);
+
+            // If instructions provided, log them (actual LLM-driven execution can be added later)
+            if (instructions) {
+                logs.push(`[${new Date().toISOString()}] Instructions received: "${instructions}"`);
+                logs.push(`[${new Date().toISOString()}] Note: Instruction-driven execution is available in interactive mode`);
+            }
+
+            // Wait for any dynamic content
+            await runPage.waitForTimeout(2000);
+
+            // Take final screenshot
+            const finalScreenshot = await runPage.screenshot({ type: 'png' });
+            screenshots.push({
+                name: 'final_state',
+                base64: finalScreenshot.toString('base64')
+            });
+            logs.push(`[${new Date().toISOString()}] Final screenshot captured`);
+
+            const duration = Date.now() - startTime;
+            logs.push(`[${new Date().toISOString()}] Test run completed in ${duration}ms`);
+
+            res.json({
+                status: 'completed',
+                url: targetUrl,
+                pageTitle,
+                elementsDiscovered: elementCount,
+                elements: Array.isArray(elements) ? elements.slice(0, 20) : [],
+                screenshots,
+                logs,
+                duration,
+                environment: process.env.NODE_ENV || 'development'
+            });
+
+        } finally {
+            await runBrowser.close();
+            logs.push(`[${new Date().toISOString()}] Browser closed`);
+        }
+
+    } catch (error: any) {
+        console.error('[Playwright/Run] Execution error:', error);
+        res.status(500).json({
+            status: 'failed',
+            error: error.message || 'Failed to execute Playwright test run',
+            logs: [`Error: ${error.message}`]
+        });
     }
 });
 
